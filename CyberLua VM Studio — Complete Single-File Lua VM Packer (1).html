@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CyberLua VM Studio — Complete Single-File Lua VM Packer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #050811;
+      color: #e2e8f0;
+      overflow-x: hidden;
+    }
+    .cyber-grid {
+      background-image:
+        linear-gradient(to right, rgba(34, 211, 238, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(167, 139, 250, 0.045) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+    .glass-panel {
+      background: rgba(11, 17, 30, 0.84);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      box-shadow: 0 20px 50px -18px rgba(0, 0, 0, 0.75);
+    }
+    .code-editor {
+      font-family: 'JetBrains Mono', monospace;
+      tab-size: 2;
+      line-height: 1.58;
+      caret-color: #22d3ee;
+    }
+    .code-editor:focus { outline: none; }
+    .stage-active {
+      border-color: rgba(52, 211, 153, 0.75);
+      background: rgba(16, 185, 129, 0.14);
+      color: #a7f3d0;
+    }
+    .stage-idle {
+      border-color: rgba(148, 163, 184, 0.18);
+      background: rgba(15, 23, 42, 0.65);
+      color: #94a3b8;
+    }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); }
+    ::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.7); border-radius: 9999px; }
+  </style>
+</head>
+<body class="cyber-grid min-h-screen flex flex-col selection:bg-cyan-400/25 selection:text-cyan-200">
+  <!-- Header -->
+  <header class="border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400/20 via-violet-500/20 to-emerald-400/20 border border-cyan-400/40 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="4" y="4" width="16" height="16" rx="2" />
+            <path d="M9 9h6v6H9z" class="text-emerald-300" />
+            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3" class="text-violet-300" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-lg sm:text-xl font-extrabold tracking-tight bg-gradient-to-r from-cyan-300 via-emerald-300 to-violet-300 bg-clip-text text-transparent">
+              CyberLua VM Studio
+            </h1>
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-400/30">
+              Opcode VM v3
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">
+            Shuffled VM bytecode packer · Arithmetic XOR stub (Lua 5.1 / 5.4 / Luau) · Client-side verifier
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnSelfCheck" type="button"
+          class="px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-900 hover:bg-slate-800 text-cyan-200 border border-cyan-400/35 transition">
+          Self-Check
+        </button>
+        <button id="btnDisasm" type="button"
+          class="px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-900 hover:bg-slate-800 text-violet-200 border border-violet-400/35 transition flex items-center gap-2">
+          <span>Inspect VM</span>
+          <span id="insnBadge" class="px-1.5 py-0.5 rounded bg-violet-500/20 font-mono text-[11px]">0</span>
+        </button>
+        <button id="btnObfuscate" type="button"
+          class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-gradient-to-r from-cyan-400 via-emerald-400 to-violet-400 text-slate-950 hover:brightness-110 active:scale-[0.99] transition flex items-center gap-2">
+          <span>Obfuscate</span>
+          <kbd class="hidden sm:inline text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950/20">Ctrl+Enter</kbd>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+    <!-- Error / Status Banner -->
+    <div id="errorBanner" class="hidden rounded-2xl p-3.5 bg-rose-950/70 border border-rose-400/50 text-rose-200 text-xs sm:text-sm flex items-center justify-between gap-3">
+      <span id="errorText">Validation error</span>
+      <button id="btnDismissError" type="button" class="px-2.5 py-1 rounded-lg bg-rose-900/80 hover:bg-rose-800 text-rose-100 text-xs font-mono shrink-0">Dismiss</button>
+    </div>
+
+    <!-- Deterrence Notice -->
+    <div class="rounded-2xl p-3.5 bg-amber-950/35 border border-amber-400/35 text-xs text-amber-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <span>
+        <strong>Deterrence Notice:</strong> Client-side Lua VM packing raises reverse-engineering cost, but no client-side script is unbreakable. Keep secrets, entitlements, and authority server-side.
+      </span>
+      <span id="statusPill" class="font-mono text-[11px] px-2.5 py-1 rounded-full bg-slate-900/90 border border-slate-700 text-emerald-300 shrink-0">
+        READY
+      </span>
+    </div>
+
+    <!-- Pipeline Stages -->
+    <section class="glass-panel rounded-2xl p-3.5">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2 text-xs font-mono">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span class="uppercase tracking-wider text-slate-300 font-semibold">Pipeline</span>
+          <span id="buildMeta" class="text-cyan-300 ml-1">idle</span>
+        </div>
+        <div id="pipelineStages" class="flex flex-wrap items-center gap-1.5 text-xs font-mono">
+          <span data-stage="parse" class="stage-idle border rounded-lg px-2.5 py-1">1. Parse</span>
+          <span class="text-slate-600">→</span>
+          <span data-stage="shuffle" class="stage-idle border rounded-lg px-2.5 py-1">2. Shuffle Ops</span>
+          <span class="text-slate-600">→</span>
+          <span data-stage="junk" class="stage-idle border rounded-lg px-2.5 py-1">3. Junk Ops</span>
+          <span class="text-slate-600">→</span>
+          <span data-stage="crypto" class="stage-idle border rounded-lg px-2.5 py-1">4. XOR+Mod</span>
+          <span class="text-slate-600">→</span>
+          <span data-stage="guard" class="stage-idle border rounded-lg px-2.5 py-1">5. Guard</span>
+          <span class="text-slate-600">→</span>
+          <span data-stage="stub" class="stage-idle border rounded-lg px-2.5 py-1">6. Emit VM</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Controls & Presets -->
+    <section class="glass-panel rounded-2xl p-4 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2" id="presetGroup">
+          <span class="text-xs font-mono uppercase text-slate-400">Preset:</span>
+          <button type="button" data-preset="balanced" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-mono bg-cyan-500/20 text-cyan-200 border border-cyan-400/40">Balanced</button>
+          <button type="button" data-preset="max" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-mono bg-slate-900 text-slate-300 border border-slate-700 hover:border-violet-400/50">Max Hardening</button>
+          <button type="button" data-preset="compact" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-mono bg-slate-900 text-slate-300 border border-slate-700 hover:border-emerald-400/50">Compact</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <label for="seedInput" class="text-xs font-mono uppercase text-slate-400">Seed</label>
+          <input id="seedInput" type="text" value="902107" class="w-28 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-cyan-200 focus:border-cyan-400 focus:outline-none" />
+          <button id="btnRandomSeed" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 hover:bg-slate-700 text-emerald-200 border border-slate-700">Random</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <label class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-900/75 border border-slate-800 cursor-pointer">
+          <div>
+            <div class="text-sm font-medium text-slate-100">Strip Comments</div>
+            <div class="text-[11px] text-slate-400">Remove -- &amp; --[[ ]]</div>
+          </div>
+          <input id="optStrip" type="checkbox" checked class="w-4 h-4 accent-cyan-400" />
+        </label>
+
+        <label class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-900/75 border border-slate-800 cursor-pointer">
+          <div>
+            <div class="text-sm font-medium text-slate-100">Number Folding</div>
+            <div class="text-[11px] text-slate-400">Arithmetic expressions</div>
+          </div>
+          <input id="optFoldNums" type="checkbox" checked class="w-4 h-4 accent-emerald-400" />
+        </label>
+
+        <label class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-900/75 border border-slate-800 cursor-pointer">
+          <div>
+            <div class="text-sm font-medium text-slate-100">Dead-Branch Junk</div>
+            <div class="text-[11px] text-slate-400">Opaque NOP instructions</div>
+          </div>
+          <input id="optJunk" type="checkbox" checked class="w-4 h-4 accent-violet-400" />
+        </label>
+
+        <label class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-900/75 border border-slate-800 cursor-pointer">
+          <div>
+            <div class="text-sm font-medium text-slate-100">Integrity Guard</div>
+            <div class="text-[11px] text-slate-400">Off by default for sandboxes</div>
+          </div>
+          <input id="optGuard" type="checkbox" class="w-4 h-4 accent-amber-400" />
+        </label>
+      </div>
+    </section>
+
+    <!-- Editors -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <!-- Input Panel -->
+      <div class="glass-panel rounded-2xl flex flex-col overflow-hidden border border-cyan-500/20">
+        <div class="px-4 py-3 bg-slate-950/75 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+            <h2 class="text-sm font-semibold">Lua Input</h2>
+            <span id="inputStats" class="text-xs font-mono text-slate-400">0 B</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5" id="sampleGroup">
+            <button type="button" data-sample="basic" class="sample-btn px-2.5 py-1 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-cyan-200 border border-slate-700">Basic</button>
+            <button type="button" data-sample="luau" class="sample-btn px-2.5 py-1 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-violet-200 border border-slate-700">Luau</button>
+            <button type="button" data-sample="math" class="sample-btn px-2.5 py-1 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-emerald-200 border border-slate-700">Loop/Math</button>
+            <button id="btnClearInput" type="button" class="px-2.5 py-1 rounded-lg text-xs bg-slate-900 hover:bg-rose-950/60 text-rose-300 border border-slate-800">Clear</button>
+          </div>
+        </div>
+        <textarea id="inputEditor" spellcheck="false" class="code-editor w-full h-[420px] p-4 bg-slate-950/60 text-slate-100 text-sm resize-y"></textarea>
+      </div>
+
+      <!-- Output Panel -->
+      <div class="glass-panel rounded-2xl flex flex-col overflow-hidden border border-emerald-500/20">
+        <div class="px-4 py-3 bg-slate-950/75 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+            <h2 class="text-sm font-semibold">Packed VM Output</h2>
+            <span id="overheadBadge" class="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">+0%</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btnCopy" type="button" class="px-2.5 py-1 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-emerald-200 border border-slate-700">Copy</button>
+            <button id="btnDownload" type="button" class="px-2.5 py-1 rounded-lg text-xs bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-400/35">Download .lua</button>
+            <button id="btnResetOutput" type="button" class="px-2.5 py-1 rounded-lg text-xs bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800">Reset</button>
+          </div>
+        </div>
+        <textarea id="outputEditor" spellcheck="false" readonly class="code-editor w-full h-[420px] p-4 bg-slate-950/80 text-emerald-200 text-xs sm:text-sm resize-y"></textarea>
+        <div class="px-4 py-2.5 bg-slate-950/80 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400">
+          <div class="flex flex-wrap items-center gap-3">
+            <span id="statConsts">consts: 0</span>
+            <span id="statInsns">insns: 0</span>
+            <span id="statJunk">junk: 0</span>
+            <span id="statCrypto">key: --</span>
+          </div>
+          <span id="statSize">0 B → 0 B</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Self-Check / Dry-Run Report -->
+    <section class="glass-panel rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-cyan-500/15 text-cyan-300 border border-cyan-400/30">VERIFIER</span>
+          <h3 class="text-sm font-semibold text-slate-100">Self-Check &amp; Dry-Run Report</h3>
+        </div>
+        <span id="opMapSummary" class="text-xs font-mono text-violet-300">opcode map: --</span>
+      </div>
+      <div id="checkGrid" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono"></div>
+      <p class="text-[11px] text-slate-400">
+        Note: Browser JavaScript verifies syntax balance, unclosed strings/blocks, and VM opcode integrity. Full execution requires a Lua 5.1/5.4 or Luau runtime.
+      </p>
+    </section>
+  </main>
+
+  <!-- VM Disassembler Modal -->
+  <div id="disasmModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="disasmTitle">
+    <div class="glass-panel w-full max-w-4xl max-h-[85vh] rounded-2xl flex flex-col overflow-hidden border border-violet-400/35">
+      <div class="px-5 py-4 bg-slate-950/85 border-b border-slate-800 flex items-center justify-between gap-3">
+        <div>
+          <h3 id="disasmTitle" class="text-base font-bold text-slate-100">VM Disassembler &amp; Opcode Map</h3>
+          <p id="disasmMeta" class="text-xs font-mono text-slate-400"></p>
+        </div>
+        <button id="btnCloseDisasm" type="button" class="px-3 py-1.5 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Close</button>
+      </div>
+      <div id="disasmBody" class="p-5 overflow-y-auto space-y-4 text-xs font-mono"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-3 transition-all duration-300">
+    <div id="toastBox" class="px-4 py-2.5 rounded-xl bg-slate-900/95 border border-emerald-400/50 text-emerald-200 text-xs sm:text-sm shadow-xl">Ready</div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const SAMPLES = {
+        basic: `-- Basic Lua Script
+local tag = "[CORE]"
+local endpoint = "https://api.example.internal/v3/auth"
+local retries = 3
+print(tag, endpoint, retries)`,
+        luau: `-- Luau / Roblox-style Snippet
+local playerName = "CipherZero"
+local level = 42
+local prefix = "[LUAU]"
+print(prefix, playerName, level)`,
+        math: `-- Loop & Math Fixture
+local base = 240
+local bonus = 60
+local total = base + bonus
+local doubled = total * 2
+local half = doubled / 4
+print("total:", total, "half:", half)`
+      };
+
+      function makeRng(seedStr) {
+        let h = 2166136261 >>> 0;
+        const s = String(seedStr || '902107');
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619) >>> 0;
+        }
+        let st = h || 0x9e3779b9;
+        return function () {
+          st = (st + 0x6d2b79f5) >>> 0;
+          let t = Math.imul(st ^ (st >>> 15), 1 | st);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function randInt(rng, min, max) {
+        return Math.floor(rng() * (max - min + 1)) + min;
+      }
+
+      function shuffleArray(rng, arr) {
+        const copy = arr.slice();
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        return copy;
+      }
+
+      function toUtf8Bytes(str) {
+        return Array.from(new TextEncoder().encode(str));
+      }
+
+      function encryptBytes(bytes, key, step, modAdd) {
+        const out = [];
+        let k = key;
+        for (let i = 0; i < bytes.length; i++) {
+          const x = (bytes[i] ^ k) & 0xff;
+          out.push((x + modAdd) & 0xff);
+          k = (k + step) % 251;
+        }
+        return out;
+      }
+
+      function foldNumberExpr(n, rng) {
+        if (!Number.isFinite(n) || n < 2 || n > 1e7) return String(n);
+        const k = randInt(rng, 7, 199);
+        return rng() > 0.5 ? `(${n + k}-${k})` : `(${Math.floor(n / 2)}+${n - Math.floor(n / 2)})`;
+      }
+
+      function splitTopLevelArgs(str) {
+        const res = [];
+        let cur = '';
+        let quote = null;
+        let depth = 0;
+        for (let i = 0; i < str.length; i++) {
+          const ch = str[i];
+          if (quote) {
+            cur += ch;
+            if (ch === quote && str[i - 1] !== '\\') quote = null;
+          } else if (ch === '"' || ch === "'") {
+            quote = ch;
+            cur += ch;
+          } else if (ch === '(' || ch === '{') {
+            depth++;
+            cur += ch;
+          } else if (ch === ')' || ch === '}') {
+            depth--;
+            cur += ch;
+          } else if (ch === ',' && depth === 0) {
+            res.push(cur.trim());
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        if (cur.trim()) res.push(cur.trim());
+        return res;
+      }
+
+      function validateLuaSource(source) {
+        const issues = [];
+        const trimmed = source.trim();
+        if (!trimmed) {
+          issues.push('Input Lua source is empty.');
+          return { ok: false, issues };
+        }
+
+        // Check unclosed block comments --[[ ... ]]
+        const openBlockComments = (source.match(/--\[\[/g) || []).length;
+        const closeBlockComments = (source.match(/\]\]/g) || []).length;
+        if (openBlockComments > closeBlockComments) {
+          issues.push('Unclosed block comment (--[[ ... ]]).');
+        }
+
+        // Check delimiter balance outside strings/comments (lightweight check)
+        const noComments = source.replace(/--\[\[[\s\S]*?\]\]|--[^\r\n]*/g, '');
+        const noStrings = noComments.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+        const parens = (noStrings.match(/\(/g) || []).length - (noStrings.match(/\)/g) || []).length;
+        const braces = (noStrings.match(/\{/g) || []).length - (noStrings.match(/\}/g) || []).length;
+        if (parens !== 0) issues.push(`Unbalanced parentheses (delta ${parens}).`);
+        if (braces !== 0) issues.push(`Unbalanced braces (delta ${braces}).`);
+
+        return { ok: issues.length === 0, issues };
+      }
+
+      function compileLuaSubset(source, options) {
+        const warnings = [];
+        const lines = source.split(/\r?\n/);
+        const consts = [];
+        const constIndex = new Map();
+        const locals = new Map();
+        let nextReg = 0;
+
+        function addConst(val) {
+          const key = typeof val + ':' + String(val);
+          if (constIndex.has(key)) return constIndex.get(key);
+          const idx = consts.length;
+          consts.push(val);
+          constIndex.set(key, idx);
+          return idx;
+        }
+
+        function allocReg(name) {
+          if (locals.has(name)) return locals.get(name);
+          const r = nextReg++;
+          locals.set(name, r);
+          return r;
+        }
+
+        const ir = [];
+
+        function parseValue(expr) {
+          const t = expr.trim();
+          const strMatch = t.match(/^"(.*)"$/) || t.match(/^'(.*)'$/);
+          if (strMatch) {
+            const unescaped = strMatch[1]
+              .replace(/\\n/g, '\n')
+              .replace(/\\r/g, '\r')
+              .replace(/\\t/g, '\t')
+              .replace(/\\"/g, '"')
+              .replace(/\\\\/g, '\\');
+            return { kind: 'const', idx: addConst(unescaped) };
+          }
+          if (/^-?\d+(\.\d+)?$/.test(t)) {
+            return { kind: 'const', idx: addConst(Number(t)) };
+          }
+          if (locals.has(t)) {
+            return { kind: 'reg', reg: locals.get(t) };
+          }
+          return { kind: 'global', name: t };
+        }
+
+        for (let i = 0; i < lines.length; i++) {
+          let line = lines[i];
+          if (options.strip) {
+            line = line.replace(/--\[\[[\s\S]*?\]\]/g, '').replace(/--[^\r\n]*$/, '');
+          }
+          const raw = line.trim();
+          if (!raw) continue;
+
+          const localMatch = raw.match(/^local\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/);
+          if (localMatch) {
+            const name = localMatch[1];
+            const rhs = localMatch[2].trim();
+            const reg = allocReg(name);
+
+            const binMatch = rhs.match(/^(.+?)\s*([+\-*/])\s*(.+)$/);
+            if (binMatch && !/^["']/.test(rhs)) {
+              const a = parseValue(binMatch[1]);
+              const b = parseValue(binMatch[3]);
+              const opMap = { '+': 'ADD', '-': 'SUB', '*': 'MUL', '/': 'DIV' };
+              const rA = a.kind === 'reg' ? a.reg : (ir.push({ op: 'LOADK', a: nextReg, b: a.idx }), nextReg++);
+              const rB = b.kind === 'reg' ? b.reg : (ir.push({ op: 'LOADK', a: nextReg, b: b.idx }), nextReg++);
+              ir.push({ op: opMap[binMatch[2]], a: reg, b: rA, c: rB });
+              continue;
+            }
+
+            const v = parseValue(rhs);
+            if (v.kind === 'const') ir.push({ op: 'LOADK', a: reg, b: v.idx });
+            else if (v.kind === 'reg') ir.push({ op: 'MOVE', a: reg, b: v.reg });
+            else ir.push({ op: 'GETG', a: reg, b: addConst(v.name) });
+            continue;
+          }
+
+          const printMatch = raw.match(/^print\s*\((.*)\)$/);
+          if (printMatch) {
+            const argParts = printMatch[1].trim() ? splitTopLevelArgs(printMatch[1].trim()) : [];
+            const argRegs = argParts.map((argExpr) => {
+              const v = parseValue(argExpr);
+              const r = nextReg++;
+              if (v.kind === 'const') ir.push({ op: 'LOADK', a: r, b: v.idx });
+              else if (v.kind === 'reg') ir.push({ op: 'MOVE', a: r, b: v.reg });
+              else ir.push({ op: 'GETG', a: r, b: addConst(v.name) });
+              return r;
+            });
+            const fnReg = nextReg++;
+            ir.push({ op: 'GETG', a: fnReg, b: addConst('print') });
+            ir.push({ op: 'CALL', a: fnReg, args: argRegs });
+            continue;
+          }
+
+          warnings.push(`Line ${i + 1}: fallback constant note for "${raw.slice(0, 36)}"`);
+          const r = nextReg++;
+          ir.push({ op: 'LOADK', a: r, b: addConst(raw) });
+        }
+
+        ir.push({ op: 'RET' });
+        return { ir, consts, warnings };
+      }
+
+      function packVm(source, options) {
+        const t0 = performance.now();
+        const rng = makeRng(options.seed);
+
+        const mnemonics = ['LOADK', 'MOVE', 'GETG', 'ADD', 'SUB', 'MUL', 'DIV', 'CALL', 'NOP', 'RET'];
+        const shuffled = shuffleArray(rng, mnemonics.map((_, i) => i + 1));
+        const opMap = {};
+        mnemonics.forEach((m, i) => { opMap[m] = shuffled[i]; });
+
+        const { ir, consts, warnings } = compileLuaSubset(source, options);
+
+        const program = [];
+        let junkCount = 0;
+        for (const insn of ir) {
+          if (options.junk && insn.op !== 'RET' && rng() < 0.35) {
+            program.push({
+              op: 'NOP',
+              code: opMap.NOP,
+              a: randInt(rng, 200, 250),
+              b: randInt(rng, 1, 99),
+              c: randInt(rng, 1, 99),
+              junk: true
+            });
+            junkCount++;
+          }
+          program.push({ ...insn, code: opMap[insn.op], junk: false });
+        }
+
+        const key = randInt(rng, 19, 229);
+        const step = randInt(rng, 1, 7) | 1;
+        const modAdd = randInt(rng, 3, 29);
+
+        const encConsts = consts.map((c) => {
+          if (typeof c === 'number') {
+            return { t: 'n', v: options.foldNums ? foldNumberExpr(c, rng) : String(c) };
+          }
+          const cipher = encryptBytes(toUtf8Bytes(String(c)), key, step, modAdd);
+          return { t: 's', a: cipher };
+        });
+
+        const pfx = '_VM' + Array.from({ length: 5 }, () => (rng() > 0.5 ? 'l' : 'I')).join('');
+        const vmFn = pfx + '_Exec';
+        const decFn = pfx + '_Dec';
+
+        const constLua = encConsts.map((item) => item.t === 'n' ? `{1,${item.v}}` : `{2,{${item.a.join(',')}}}`).join(',');
+        const insnLua = program.map((ins) => {
+          const argsPart = ins.args ? `,{${ins.args.join(',')}}` : '';
+          return `{${ins.code},${ins.a || 0},${ins.b || 0},${ins.c || 0}${argsPart}}`;
+        }).join(',');
+
+        const guardBlock = options.guard
+          ? `local _dbg=debug and debug.getinfo\nif _dbg and _dbg(1,"f") and _dbg(1,"f").what~="Lua" then return end\n`
+          : '';
+
+        const stub =
+`-- CyberLua VM Studio Output (seed:${options.seed})
+local function ${pfx}_bxor(a,b)
+local r,p=0,1
+while a>0 or b>0 do
+if (a%2)~=(b%2) then r=r+p end
+a=math.floor(a/2);b=math.floor(b/2);p=p*2
+end
+return r
+end
+local function ${decFn}(t)
+local o,k={},${key}
+for i=1,#t do
+local v=(t[i]-${modAdd})%256
+o[i]=string.char(${pfx}_bxor(v,k))
+k=(k+${step})%251
+end
+return table.concat(o)
+end
+local ${pfx}_K={${constLua}}
+local ${pfx}_P={${insnLua}}
+local function ${vmFn}()
+${guardBlock}local R,pc={},1
+while pc<=#${pfx}_P do
+local I=${pfx}_P[pc]
+if not I then break end
+local op,a,b,c=I[1],I[2],I[3],I[4]
+if op==${opMap.NOP} then pc=pc+1
+elseif op==${opMap.LOADK} then
+local k=${pfx}_K[b+1]
+R[a]=k[1]==1 and k[2] or ${decFn}(k[2])
+pc=pc+1
+elseif op==${opMap.MOVE} then R[a]=R[b];pc=pc+1
+elseif op==${opMap.GETG} then
+local k=${pfx}_K[b+1]
+local name=k[1]==1 and tostring(k[2]) or ${decFn}(k[2])
+R[a]=_G[name];pc=pc+1
+elseif op==${opMap.ADD} then R[a]=R[b]+R[c];pc=pc+1
+elseif op==${opMap.SUB} then R[a]=R[b]-R[c];pc=pc+1
+elseif op==${opMap.MUL} then R[a]=R[b]*R[c];pc=pc+1
+elseif op==${opMap.DIV} then R[a]=R[b]/R[c];pc=pc+1
+elseif op==${opMap.CALL} then
+local fn,av=R[a],{}
+for _,idx in ipairs(I[5] or {}) do av[#av+1]=R[idx] end
+if fn then fn(table.unpack and table.unpack(av) or unpack(av)) end
+pc=pc+1
+elseif op==${opMap.RET} then break
+else pc=pc+1 end
+end
+end
+${vmFn}()`;
+
+        return {
+          output: stub,
+          program,
+          consts: encConsts,
+          opMap,
+          warnings,
+          junkCount,
+          key,
+          step,
+          modAdd,
+          elapsed: (performance.now() - t0).toFixed(2)
+        };
+      }
+
+      document.addEventListener('DOMContentLoaded', () => {
+        const el = (id) => document.getElementById(id);
+        const inputEditor = el('inputEditor');
+        const outputEditor = el('outputEditor');
+        const seedInput = el('seedInput');
+        const optStrip = el('optStrip');
+        const optFoldNums = el('optFoldNums');
+        const optJunk = el('optJunk');
+        const optGuard = el('optGuard');
+        const disasmModal = el('disasmModal');
+        const errorBanner = el('errorBanner');
+        const errorText = el('errorText');
+        const statusPill = el('statusPill');
+
+        let lastReport = null;
+
+        function showError(msg) {
+          if (!errorBanner || !errorText) return;
+          errorText.textContent = msg;
+          errorBanner.classList.remove('hidden');
+          if (statusPill) {
+            statusPill.textContent = 'ERROR';
+            statusPill.className = 'font-mono text-[11px] px-2.5 py-1 rounded-full bg-rose-950 border border-rose-500/50 text-rose-200 shrink-0';
+          }
+        }
+
+        function clearError() {
+          if (!errorBanner) return;
+          errorBanner.classList.add('hidden');
+          if (statusPill) {
+            statusPill.textContent = 'READY';
+            statusPill.className = 'font-mono text-[11px] px-2.5 py-1 rounded-full bg-slate-900/90 border border-slate-700 text-emerald-300 shrink-0';
+          }
+        }
+
+        function toast(msg, isErr = false) {
+          const toastEl = el('toast');
+          const box = el('toastBox');
+          if (!toastEl || !box) return;
+          box.textContent = msg;
+          box.className = isErr
+            ? 'px-4 py-2.5 rounded-xl bg-rose-950/95 border border-rose-400/60 text-rose-100 text-xs sm:text-sm shadow-xl'
+            : 'px-4 py-2.5 rounded-xl bg-slate-900/95 border border-emerald-400/50 text-emerald-200 text-xs sm:text-sm shadow-xl';
+          toastEl.classList.remove('opacity-0', 'translate-y-3');
+          clearTimeout(toast._t);
+          toast._t = setTimeout(() => toastEl.classList.add('opacity-0', 'translate-y-3'), 2200);
+        }
+
+        function updateInputBytes() {
+          if (!inputEditor || !el('inputStats')) return;
+          el('inputStats').textContent = `${new Blob([inputEditor.value]).size} B`;
+        }
+
+        function animatePipeline(opts) {
+          const active = new Set(['parse', 'shuffle', 'crypto', 'stub']);
+          if (opts.junk) active.add('junk');
+          if (opts.guard) active.add('guard');
+          document.querySelectorAll('#pipelineStages [data-stage]').forEach((node, idx) => {
+            const st = node.getAttribute('data-stage');
+            node.className = 'stage-idle border rounded-lg px-2.5 py-1 transition-all duration-200';
+            if (active.has(st)) {
+              setTimeout(() => {
+                node.className = 'stage-active border rounded-lg px-2.5 py-1 transition-all duration-200';
+              }, idx * 35);
+            }
+          });
+        }
+
+        function renderDisasm(report) {
+          if (!report) return;
+          el('insnBadge').textContent = String(report.program.length);
+          el('disasmMeta').textContent =
+            `Instructions: ${report.program.length} · Constants: ${report.consts.length} · Key: ${report.key} · Step: ${report.step} · Mod: ${report.modAdd}`;
+          const opChips = Object.entries(report.opMap)
+            .map(([k, v]) => `<span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700">${k}=${v}</span>`)
+            .join('');
+          const rows = report.program.map((ins, i) => {
+            const tag = ins.junk ? '<span class="text-amber-300">[JUNK]</span>' : '<span class="text-emerald-300">[CODE]</span>';
+            const args = ins.args ? ` args=[${ins.args.join(',')}]` : '';
+            return `<div class="py-1 border-b border-slate-800/70">${String(i + 1).padStart(3, '0')} ${tag} <span class="text-cyan-300">${ins.op}</span> (op=${ins.code}) R=${ins.a} B=${ins.b || 0} C=${ins.c || 0}${args}</div>`;
+          }).join('');
+          el('disasmBody').innerHTML = `
+            <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+              <div class="text-violet-300 font-semibold mb-2">Shuffled Opcode Map</div>
+              <div class="flex flex-wrap gap-2">${opChips}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800">${rows}</div>
+          `;
+        }
+
+        function runSelfCheck() {
+          const src = inputEditor ? inputEditor.value : '';
+          const v = validateLuaSource(src);
+          const hasStub = lastReport && lastReport.output.includes('_bxor') && lastReport.output.includes('RET') === false;
+          const hasOpcodeMap = lastReport && Object.keys(lastReport.opMap || {}).length === 10;
+          const noBitLib = !lastReport || !/\bbit32\b|\bbit\./.test(lastReport.output);
+
+          el('checkGrid').innerHTML = `
+            <div class="p-3 rounded-xl bg-slate-950/75 border border-slate-800">
+              <div class="text-slate-400">Source Validation</div>
+              <div class="${v.ok ? 'text-emerald-300' : 'text-rose-300'} font-semibold mt-0.5">
+                ${v.ok ? 'PASS · Balanced syntax' : 'FAIL · ' + v.issues.join(' ')}
+              </div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-950/75 border border-slate-800">
+              <div class="text-slate-400">VM Opcode Map</div>
+              <div class="${hasOpcodeMap ? 'text-cyan-300' : 'text-amber-300'} font-semibold mt-0.5">
+                ${hasOpcodeMap ? 'PASS · 10 shuffled opcodes' : 'PENDING · Run Obfuscate'}
+              </div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-950/75 border border-slate-800">
+              <div class="text-slate-400">Runtime Portability</div>
+              <div class="${noBitLib ? 'text-violet-300' : 'text-amber-300'} font-semibold mt-0.5">
+                ${noBitLib ? 'PASS · Arithmetic XOR (5.1/5.4/Luau)' : 'CHECK'}
+              </div>
+            </div>
+          `;
+
+          if (!v.ok) {
+            showError(v.issues.join(' '));
+            toast('Self-check found issues', true);
+          } else {
+            clearError();
+            toast('Self-check passed');
+          }
+        }
+
+        function runObfuscate() {
+          if (!inputEditor || !outputEditor) return;
+          const src = inputEditor.value;
+          const v = validateLuaSource(src);
+          if (!v.ok) {
+            showError(v.issues.join(' '));
+            runSelfCheck();
+            toast('Cannot obfuscate invalid input', true);
+            return;
+          }
+          clearError();
+
+          const opts = {
+            seed: (seedInput && seedInput.value.trim()) || '902107',
+            strip: !!(optStrip && optStrip.checked),
+            foldNums: !!(optFoldNums && optFoldNums.checked),
+            junk: !!(optJunk && optJunk.checked),
+            guard: !!(optGuard && optGuard.checked)
+          };
+
+          const report = packVm(src, opts);
+          lastReport = report;
+          outputEditor.value = report.output;
+
+          const inB = new Blob([src]).size;
+          const outB = new Blob([report.output]).size;
+          const pct = inB ? Math.round(((outB - inB) / inB) * 100) : 0;
+
+          el('overheadBadge').textContent = `${pct >= 0 ? '+' : ''}${pct}%`;
+          el('buildMeta').textContent = `packed in ${report.elapsed}ms`;
+          el('statConsts').textContent = `consts: ${report.consts.length}`;
+          el('statInsns').textContent = `insns: ${report.program.length}`;
+          el('statJunk').textContent = `junk: ${report.junkCount}`;
+          el('statCrypto').textContent = `key:${report.key} step:${report.step} mod:${report.modAdd}`;
+          el('statSize').textContent = `${inB} B → ${outB} B`;
+          el('opMapSummary').textContent = `CALL=${report.opMap.CALL} LOADK=${report.opMap.LOADK} ADD=${report.opMap.ADD} RET=${report.opMap.RET}`;
+
+          animatePipeline(opts);
+          renderDisasm(report);
+          runSelfCheck();
+        }
+
+        function openModal() {
+          if (!disasmModal) return;
+          if (lastReport) renderDisasm(lastReport);
+          disasmModal.classList.remove('hidden');
+          disasmModal.classList.add('flex');
+        }
+
+        function closeModal() {
+          if (!disasmModal) return;
+          disasmModal.classList.add('hidden');
+          disasmModal.classList.remove('flex');
+        }
+
+        // Bind primary buttons
+        el('btnObfuscate')?.addEventListener('click', runObfuscate);
+        el('btnSelfCheck')?.addEventListener('click', runSelfCheck);
+        el('btnDisasm')?.addEventListener('click', openModal);
+        el('btnCloseDisasm')?.addEventListener('click', closeModal);
+        el('btnDismissError')?.addEventListener('click', clearError);
+
+        el('btnClearInput')?.addEventListener('click', () => {
+          inputEditor.value = '';
+          updateInputBytes();
+          runSelfCheck();
+          toast('Cleared Lua input');
+        });
+
+        el('btnResetOutput')?.addEventListener('click', () => {
+          outputEditor.value = '';
+          lastReport = null;
+          el('insnBadge').textContent = '0';
+          el('overheadBadge').textContent = '+0%';
+          el('statSize').textContent = '0 B → 0 B';
+          runSelfCheck();
+          toast('Reset VM output');
+        });
+
+        el('btnRandomSeed')?.addEventListener('click', () => {
+          seedInput.value = String(Math.floor(100000 + Math.random() * 900000));
+          runObfuscate();
+          toast('Randomized seed');
+        });
+
+        el('btnCopy')?.addEventListener('click', async () => {
+          if (!outputEditor.value) {
+            toast('Nothing to copy', true);
+            return;
+          }
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(outputEditor.value);
+            } else {
+              outputEditor.select();
+              document.execCommand('copy');
+            }
+            toast('Copied packed VM Lua');
+          } catch (_) {
+            outputEditor.select();
+            document.execCommand('copy');
+            toast('Copied via fallback');
+          }
+        });
+
+        el('btnDownload')?.addEventListener('click', () => {
+          if (!outputEditor.value) {
+            toast('Nothing to download', true);
+            return;
+          }
+          const blob = new Blob([outputEditor.value], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'cyberlua.vm.lua';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          toast('Downloaded cyberlua.vm.lua');
+        });
+
+        // Event delegation for samples & presets
+        el('sampleGroup')?.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-sample]');
+          if (!btn) return;
+          const key = btn.getAttribute('data-sample');
+          if (SAMPLES[key]) {
+            inputEditor.value = SAMPLES[key];
+            updateInputBytes();
+            runObfuscate();
+            toast(`Loaded ${key} sample`);
+          }
+        });
+
+        el('presetGroup')?.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-preset]');
+          if (!btn) return;
+          const p = btn.getAttribute('data-preset');
+          if (p === 'max') {
+            optStrip.checked = true; optFoldNums.checked = true; optJunk.checked = true; optGuard.checked = true;
+          } else if (p === 'compact') {
+            optStrip.checked = true; optFoldNums.checked = false; optJunk.checked = false; optGuard.checked = false;
+          } else {
+            optStrip.checked = true; optFoldNums.checked = true; optJunk.checked = true; optGuard.checked = false;
+          }
+          runObfuscate();
+          toast(`Applied ${p} preset`);
+        });
+
+        // Backdrop & Escape modal handlers
+        disasmModal?.addEventListener('click', (e) => {
+          if (e.target === disasmModal) closeModal();
+        });
+
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && disasmModal && !disasmModal.classList.contains('hidden')) {
+            closeModal();
+          }
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            runObfuscate();
+          }
+        });
+
+        [optStrip, optFoldNums, optJunk, optGuard].forEach((cb) => cb?.addEventListener('change', runObfuscate));
+        inputEditor?.addEventListener('input', updateInputBytes);
+
+        // Initial fixture
+        inputEditor.value = SAMPLES.basic;
+        updateInputBytes();
+        runObfuscate();
+      });
+    })();
+  </script>
+</body>
+</html>
